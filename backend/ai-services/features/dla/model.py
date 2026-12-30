@@ -19,7 +19,12 @@ class DLAModel:
 
     def predict(self, image_input):
         """Dự đoán các khối bố cục trên ảnh và trả về dict đã chuẩn hóa."""
-        results = self.model.predict(image_input, batch_size=1)
+        results = self.model.predict(
+            image_input,
+            batch_size=1,
+            threshold=0.1,
+            layout_nms=False,
+        )
         if not results:
             return {}
         return get_result_data(results[0])

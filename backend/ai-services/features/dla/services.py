@@ -60,6 +60,11 @@ class DLAService:
             item["id"] = new_id
 
         print(f"Tổng số khối văn bản phát hiện: {len(layout_items)}")
+
+        print("Layout keys:", list(layout_data.keys()))
+        print("Raw boxes:", len(boxes))
+        print("Detected labels:", [item.get("label") for item in boxes])
+
         return layout_items, layout_image
 
 dla_service = DLAService()
