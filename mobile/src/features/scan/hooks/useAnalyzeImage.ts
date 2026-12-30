@@ -1,9 +1,25 @@
-import {useEffect} from "react";
-import {router} from "expo-router";
+import { useCallback, useRef, useState } from 'react';
+import { analyzeImage, AnalyzeResponse } from '@/features/scan/api/ScanApi';
 
-export default function handleCaptureImage() {
-    useEffect(() => {
+// Keep large OCR results out of navigation URLs. Results last until the next scan.
+let currentResult: AnalyzeResponse | null = null;
+export const getCurrentResult = () => currentResult;
 
-    })
-    router.push("/reading");
+export function useAnalyzeImage() {
+  const busy = useRef(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const analyze = useCallback(async (uri: string) => {
+    if (busy.current) return null;
+    busy.current = true;
+    setIsProcessing(true);
+    try {
+      const result = await analyzeImage(uri);
+      currentResult = result;
+      return result;
+    } finally {
+      busy.current = false;
+      setIsProcessing(false);
+    }
+  }, []);
+  return { analyze, isProcessing };
 }

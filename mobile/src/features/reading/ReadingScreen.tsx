@@ -1,118 +1,122 @@
-import React, {useEffect, useState} from "react";
-import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
-    SafeAreaView,
-    StatusBar,
-} from "react-native";
-import {Ionicons} from "@expo/vector-icons";
-import {useLocalSearchParams, useRouter} from "expo-router";
-import {ReadingStyle} from "@/features/reading/ReadingScreen.styles";
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import * as Speech from 'expo-speech';
+import { getCurrentResult } from '@/features/scan/hooks/useAnalyzeImage';
+import { speechParts, VoiceSettings } from './services/DocumentSpeech';
+import { ReadingStyle as s } from './ReadingScreen.styles';
 
 export default function ReadingScreen() {
-    const router = useRouter();
-    const [ocrText] = " DocumentDetailScreen: Màn hình hiển thị chi tiết tài liệu đã được quét và phát âm thanh";
-    const [isReading, setIsReading] = useState(false);
-    const {result} = useLocalSearchParams<{ result: string; }>();
-  const analyzeResult = result ? JSON.parse(result) : null;
-  console.log("READING NHẬN ĐƯỢC: ",analyzeResult);
+  const router = useRouter();
+  const result = getCurrentResult();
+  const [speaking, setSpeaking] = useState(false);
+  const [speechError, setSpeechError] = useState('');
+  const [settings, setSettings] = useState<VoiceSettings>({ rate: 1, pitch: 1, volume: 1 });
+  const [voices, setVoices] = useState<Speech.Voice[]>([]);
+  const generation = useRef(0);
+  const settingsRef = useRef(settings);
+  useEffect(() => { settingsRef.current = settings; }, [settings]);
 
-    return (
-        <SafeAreaView
-            style={[ReadingStyle.safeArea, {backgroundColor: "#FFFFFF"}]}
-        >
-            <StatusBar barStyle="dark-content"/>
+  useEffect(() => {
+    let mounted = true;
+    void Speech.getAvailableVoicesAsync().then(list => {
+      if (mounted) setVoices(list.filter(v => v.language.toLowerCase().startsWith('vi')));
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
 
-            {/* Header */}
-            <View style={ReadingStyle.header}>
-                <TouchableOpacity
-                    style={ReadingStyle.backButton}
-                    onPress={() => router.back()}
-                    activeOpacity={0.7}
-                >
-                    <Ionicons name="chevron-back" size={24} color="#0F172A"/>
-                </TouchableOpacity>
+  const stop = useCallback(() => {
+    generation.current++;
+    setSpeaking(false);
+    void Speech.stop();
+  }, []);
 
-                <Text style={ReadingStyle.headerTitle}>Chi Tiết Tài Liệu</Text>
+  const read = useCallback(async (text: string) => {
+    const id = ++generation.current;
+    await Speech.stop();
+    if (generation.current !== id || !text.trim()) return;
+    setSpeechError('');
+    setSpeaking(true);
+    const parts = speechParts(text);
+    let index = 0;
+    const next = () => {
+      if (generation.current !== id) return;
+      const part = parts[index++];
+      if (!part) { setSpeaking(false); return; }
+      const config = settingsRef.current;
+      Speech.speak(part.text, {
+        language: part.language, rate: config.rate, pitch: config.pitch, volume: config.volume,
+        voice: part.language === 'vi-VN' ? config.voice : undefined,
+        onDone: next,
+        onStopped: () => { if (generation.current === id) setSpeaking(false); },
+        onError: () => {
+          if (generation.current === id) {
+            setSpeaking(false);
+            setSpeechError('Không thể phát giọng đọc. Hãy kiểm tra bộ đọc văn bản của thiết bị.');
+          }
+        },
+      });
+    };
+    next();
+  }, []);
 
-                <TouchableOpacity
-                    style={ReadingStyle.profileCircleButton}
-                    activeOpacity={0.7}
-                >
-                    <Ionicons name="person" size={16} color="#FFFFFF"/>
-                </TouchableOpacity>
-            </View>
+  useFocusEffect(useCallback(() => {
+    if (result) void read(result.full_text);
+    return stop;
+  }, [result, read, stop]));
 
-            {/* Nội dung kết quả */}
-            <View style={ReadingStyle.content}>
-                <ScrollView
-                    style={ReadingStyle.scrollContainer}
-                    contentContainerStyle={ReadingStyle.scrollContent}
-                    showsVerticalScrollIndicator={false}
-                >
-                    <View style={ReadingStyle.documentCard}>
-                        <Text style={ReadingStyle.documentTitle}>
-                            KẾT QUẢ NHẬN DIỆN VĂN BẢN
-                        </Text>
+  if (!result) return <SafeAreaView style={s.safeArea}>
+    <Text style={s.documentTitle}>Chưa có tài liệu được quét.</Text>
+    <Pressable style={s.replayButton} onPress={() => router.replace('/')}><Text style={s.replayText}>Về màn hình quét</Text></Pressable>
+  </SafeAreaView>;
 
-                        <View style={ReadingStyle.highlightBlock}>
-                            <Text style={ReadingStyle.highlightText}>
-                                {ocrText || "Chưa có văn bản được nhận diện."}
-                            </Text>
-                        </View>
-
-                        <View style={ReadingStyle.cardFooter}>
-                            <View style={ReadingStyle.pauseHint}>
-                                <Ionicons
-                                    name="document-text-outline"
-                                    size={16}
-                                    color="#64748B"
-                                />
-                                <Text style={ReadingStyle.pauseHintText}>
-                                    Văn bản nhận diện từ ảnh chụp
-                                </Text>
-                            </View>
-
-                            <Text style={ReadingStyle.pageNumber}>OCR</Text>
-                        </View>
-                    </View>
-                </ScrollView>
-
-                {/* Cụm nút điều khiển cố định ở cuối màn hình */}
-                <View style={ReadingStyle.bottomBar}>
-                    {/*------------------- Nút dừng đọc */}
-                    <TouchableOpacity
-                        style={ReadingStyle.primaryPauseButton}
-                        // onPress={handleStopReading}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="stop-circle" size={24} color="#FFFFFF"/>
-                        <Text style={ReadingStyle.primaryPauseText}>Dừng đọc</Text>
-                    </TouchableOpacity>
-
-                    {/*-------------------- Nút đọc lại */}
-                    <TouchableOpacity
-                        style={ReadingStyle.replayButton}
-                        // onPress={handleReplayReading}
-                        activeOpacity={0.7}
-                    >
-                        <Ionicons name="reload-outline" size={20} color="#003366"/>
-                        <Text style={ReadingStyle.replayText}>Đọc lại</Text>
-                    </TouchableOpacity>
-
-                    {/*-------------- Nút quét tài liệu khác */}
-                    <TouchableOpacity
-                        style={ReadingStyle.rescanButton}
-                        // onPress={handleRescan}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="scan-outline" size={20} color="#334155"/>
-                        <Text style={ReadingStyle.rescanText}>Quét lại tài liệu khác</Text>
-                    </TouchableOpacity>
-                </View>
-            </View>
-        </SafeAreaView>
-    );
+  const content = result.full_text;
+  const adjust = (key: 'rate' | 'pitch' | 'volume', delta: number) => {
+    const min = key === 'volume' ? 0 : 0.5;
+    const max = key === 'volume' ? 1 : 2;
+    setSettings(old => ({ ...old, [key]: Math.min(max, Math.max(min, Math.round((old[key] + delta) * 10) / 10)) }));
+  };
+  const nextVoice = () => {
+    const index = voices.findIndex(v => v.identifier === settings.voice);
+    const next = voices[index + 1];
+    setSettings(old => ({ ...old, voice: next?.identifier }));
+  };
+  return <SafeAreaView style={s.safeArea}>
+    <StatusBar barStyle="dark-content" />
+    <View style={s.header}>
+      <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backButton}>
+        <Text style={s.replayText}>‹ Quay lại</Text>
+      </Pressable>
+      <Text style={s.headerTitle}>Chi tiết tài liệu</Text>
+    </View>
+    <ScrollView style={s.content} contentContainerStyle={s.scrollContent}>
+      <View style={s.documentCard}>
+        <Text style={s.documentTitle}>Văn bản nhận diện</Text>
+        <Text selectable style={s.bodyText}>{content}</Text>
+      </View>
+      <View style={s.documentCard}>
+        <Text style={s.documentTitle}>Điều chỉnh giọng đọc</Text>
+        {(['rate', 'pitch', 'volume'] as const).map(key => <View key={key} style={s.settingRow}>
+          <Text style={s.settingLabel}>{key === 'rate' ? 'Tốc độ' : key === 'pitch' ? 'Cao độ' : 'Âm lượng'} {settings[key].toFixed(1)}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={'Giảm ' + key} style={s.stepButton} onPress={() => adjust(key, -0.1)}><Text style={s.replayText}>−</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={'Tăng ' + key} style={s.stepButton} onPress={() => adjust(key, 0.1)}><Text style={s.replayText}>+</Text></Pressable>
+        </View>)}
+        <Pressable accessibilityRole="button" disabled={!voices.length} style={s.replayButton} onPress={nextVoice}>
+          <Text style={s.replayText}>Giọng Việt · {voices.find(v => v.identifier === settings.voice)?.name || 'Mặc định'}</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+    <View style={s.bottomBar}>
+      <Pressable accessibilityRole="button" style={s.primaryPauseButton} onPress={speaking ? stop : () => {
+        void read(content);
+      }}><Text style={s.primaryPauseText}>{speaking ? 'Dừng đọc' : 'Đọc nội dung'}</Text></Pressable>
+      <Pressable accessibilityRole="button" style={s.replayButton} onPress={() => {
+        void read(content);
+      }}><Text style={s.replayText}>Đọc lại</Text></Pressable>
+      <Pressable accessibilityRole="button" style={s.rescanButton} onPress={() => { stop(); router.back(); }}>
+        <Text style={s.rescanText}>Quét tài liệu khác</Text>
+      </Pressable>
+      {!!speechError && <Text accessibilityRole="alert">{speechError}</Text>}
+    </View>
+  </SafeAreaView>;
 }

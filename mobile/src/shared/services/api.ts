@@ -1,8 +1,8 @@
-import axios from 'axios';
+import { create } from 'axios';
 
-const AI_API_BASE_URL = 'http://192.168.1.174:8000';
+const AI_API_BASE_URL = process.env.EXPO_PUBLIC_AI_API_URL || 'http://192.168.1.174:8000';
 
-export const api = axios.create({
+export const api = create({
     baseURL: AI_API_BASE_URL,
-    timeout: 12000000, // 2 phút
+    timeout: 180000,
 });

@@ -64,3 +64,4 @@ logs/
 *.onnx
 *.safetensors
 *.ckpt
+/backend/ai-services/models_weight/paddle/

@@ -1,56 +1,62 @@
-# Welcome to your Expo app 👋
+# OpenSight Mobile
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Ứng dụng Expo, React Native và TypeScript để quét tài liệu, nhận kết quả OCR từ backend AI và đọc văn bản bằng giọng nói của thiết bị.
 
-## Get started
+## Luồng hiện tại
 
-1. Install dependencies
+1. Cấp quyền camera và mở màn hình quét.
+2. Khi bật **Tự quét**, ứng dụng chụp ảnh xem trước định kỳ, kiểm tra vùng giấy, độ nét và mức thay đổi giữa hai ảnh ngay trên thiết bị. Hướng dẫn có thể yêu cầu dịch trái, phải hoặc giữ điện thoại yên. Cảnh báo giọng nói có khoảng nghỉ để tránh lặp liên tục.
+3. Khi có đủ các lần xem trước ổn định, ứng dụng tự chụp ảnh. Người dùng cũng có thể nhấn **Chụp và đọc**. Nếu xem trước tự động thất bại nhiều lần, ứng dụng chuyển sang chụp thủ công.
+4. Màn hình hiển thị trạng thái đang xử lý trong lúc gửi ảnh đến `POST /ocr`.
+5. Backend trả toàn bộ JSON OCR. Mobile lấy `full_text` để hiển thị và đọc trên màn hình đọc. Nếu văn bản rỗng hoặc kết nối lỗi, ứng dụng báo để người dùng thử lại.
 
-   ```bash
-   npm install
-   ```
+Vùng hướng dẫn có chiều cao cố định theo cỡ chữ hệ thống để thông báo dài ngắn không làm camera dịch chuyển. Kiểm tra xem trước dùng ảnh chụp định kỳ và các quy tắc xử lý ảnh đơn giản, nên có thể bị ảnh hưởng bởi nền sáng, ánh sáng yếu hoặc giấy cùng màu nền. Đây chưa phải luồng phân tích từng khung hình video.
 
-2. Start the app
+## Chạy trên máy phát triển
 
-   ```bash
-   npx expo start
-   ```
+Chạy từ thư mục gốc dự án trong PowerShell. Cài Node.js tương thích với phiên bản Expo của dự án và cài thư viện.
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```powershell
+cd mobile
+npm install
+$env:EXPO_PUBLIC_AI_API_URL = "http://IP_MAY_TINH:8000"
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Thay `IP_MAY_TINH` bằng địa chỉ LAN của máy chạy backend. Điện thoại và máy tính cần truy cập được nhau. Không dùng `localhost` trên điện thoại để trỏ tới máy tính. Nếu không đặt biến môi trường, ứng dụng dùng địa chỉ dự phòng trong `src/shared/services/api.ts`. Khởi động lại Expo sau khi đổi biến.
 
-### Other setup steps
+Mở ứng dụng trên thiết bị bằng Expo Go nếu các tính năng được hỗ trợ, hoặc dùng development build. Cấp quyền camera khi được hỏi. Để thử đọc, kiểm tra bộ đọc văn bản và âm lượng trên thiết bị.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Hợp đồng với backend
 
-## Learn more
+- `POST /ocr` nhận ảnh qua multipart với trường `file`. Mobile gửi ảnh JPEG và chờ tối đa 180 giây theo cấu hình Axios.
+- Phản hồi có `image`, `metrics`, `doc_type`, `summary_mode`, `speech_summary`, `full_text`, `layout`. Hàm `analyzeImage` chỉ chuyển `full_text` cho giao diện.
+- Mobile chưa dùng các trường bố cục, điểm tin cậy hay tóm tắt để hiển thị. Backend in JSON đầy đủ ra console khi xử lý thành công.
+- Luồng hiện tại đọc văn bản đầy đủ. Chọn đọc tóm tắt và chế độ chọn loại tài liệu chưa được nối vào giao diện này.
 
-To learn more about developing your project with Expo, look at the following resources:
+Xem [README backend AI](../backend/ai-services/README.md) để chạy API và xem cấu trúc kết quả.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Giọng đọc
 
-## Join the community
+Màn hình đọc dùng `expo-speech` với tiếng Việt và chuyển sang giọng tiếng Anh cho một số từ khóa tiếng Anh được khai báo trong `DocumentSpeech.ts`. Văn bản dài được chia thành các đoạn để đọc. Người dùng có thể điều chỉnh tốc độ, cao độ, âm lượng và giọng có sẵn trên thiết bị, dừng hoặc đọc lại. Khả năng phát âm phụ thuộc bộ giọng của hệ điều hành.
 
-Join our community of developers creating universal apps.
+## Các tệp chính
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+| Tệp | Vai trò |
+| --- | --- |
+| `src/features/scan/screens/ScanScreen.tsx` | Camera, hướng dẫn, tự chụp và trạng thái xử lý |
+| `src/features/scan/services/PreviewService.ts` | Phân tích ảnh xem trước và tạo hướng dẫn |
+| `src/features/scan/api/ScanApi.ts` | Gửi ảnh, nhận JSON và lấy `full_text` |
+| `src/features/scan/hooks/useAnalyzeImage.ts` | Quản lý trạng thái gọi OCR |
+| `src/features/reading/ReadingScreen.tsx` | Hiển thị và điều khiển đọc |
+| `src/features/reading/services/DocumentSpeech.ts` | Chia văn bản và nhận diện từ khóa tiếng Anh |
+| `src/shared/services/api.ts` | Địa chỉ API và thời gian chờ |
+
+## Kiểm tra
+
+```powershell
+npx tsc --noEmit
+npx expo lint
+```
+
+Khi thử trên điện thoại, kiểm tra cả tự chụp, chụp thủ công, tài liệu mờ, lỗi kết nối và việc đọc lại văn bản dài.

@@ -1,56 +1,58 @@
-from features.ocr.model import vietocr_detector
 from PIL import Image
 
+from shared.ocr_config import REC_BATCH_SIZE
+
+
 class OCRService:
-    def __init__(self):
-        self.model = vietocr_detector
+    def __init__(self, model=None):
+        self.model = model
 
-    def text_recognition_handle(self, original, detected_lines):
-        print("\n==================== ĐANG THỰC HIỆN TEXT RECOGNITION ====================")
-        text_regions = []
-        recognition_gallery = []
-
+    def text_recognition_handle(self, original, detected_lines, debug=False, include_scores=False, padding=0):
+        if not detected_lines:
+            return [], []
+        if self.model is None:
+            from features.ocr.model import vietocr_detector
+            self.model = vietocr_detector
         height, width = original.shape[:2]
-
-        for index, line_data in enumerate(detected_lines):
-            layout_id = line_data.get("layout_id")
-
-            # Lấy ra vị trí dòng có chữ và giới hạn an toàn trong khung ảnh
-            px_min, py_min, px_max, py_max = line_data["bbox"]
-            px_min = max(0, int(px_min))
-            py_min = max(0, int(py_min))
-            px_max = min(width, int(px_max))
-            py_max = min(height, int(py_max))
-
-            # Kiểm tra độ hợp lý của các góc tọa độ
-            if px_max <= px_min or py_max <= py_min:
+        regions = []
+        for index, line in enumerate(detected_lines):
+            x1, y1, x2, y2 = line["bbox"]
+            bbox = [max(0, int(x1)), max(0, int(y1)), min(width, int(x2)), min(height, int(y2))]
+            if bbox[2] <= bbox[0] or bbox[3] <= bbox[1]:
                 continue
+            regions.append({
+                "id": index, "layout_id": line["layout_id"], "poly": line["poly"],
+                "bbox": bbox, "det_score": line["det_score"], "text": "",
+            })
 
-            # Cắt ảnh dựa trên 4 tọa độ
-            line_crop = original[py_min:py_max, px_min:px_max]
-            if line_crop.size == 0:
-                continue
+        # Similar aspect ratios tend to have the same resized width in VietOCR's
+        # internal buckets. Restore original reading order after batched inference.
+        indices = sorted(range(len(regions)), key=lambda i:
+                         (regions[i]["bbox"][2] - regions[i]["bbox"][0]) /
+                         (regions[i]["bbox"][3] - regions[i]["bbox"][1]))
+        gallery = []
+        for start in range(0, len(indices), REC_BATCH_SIZE):
+            batch_indices = indices[start:start + REC_BATCH_SIZE]
+            images = []
+            for i in batch_indices:
+                x1, y1, x2, y2 = regions[i]["bbox"]
+                images.append(Image.fromarray(original[max(0, y1-padding):min(height, y2+padding),
+                                                       max(0, x1-padding):min(width, x2+padding)]))
+            if include_scores:
+                texts, scores = self.model.predict_batch(images, return_scores=True)
+                if len(scores) != len(images):
+                    raise RuntimeError("VietOCR returned an unexpected score count")
+            else:
+                texts = self.model.predict_batch(images)
+            if len(texts) != len(images):
+                raise RuntimeError("VietOCR returned an unexpected batch size")
+            for position, (i, image, text) in enumerate(zip(batch_indices, images, texts)):
+                regions[i]["text"] = text.strip()
+                if include_scores:
+                    regions[i]["rec_score"] = round(float(scores[position]), 4)
+                if debug:
+                    gallery.append((image, f"Line {regions[i]['id'] + 1}: {text}"))
+        return regions, gallery
 
-            line_image = Image.fromarray(line_crop)
-
-            # Gọi thông qua self.model thay vì biến toàn cục
-            recognized_text = self.model.predict(line_image).strip()
-
-            # Lưu toàn bộ thông tin Detection + OCR
-            region = {
-                "id": index,
-                "layout_id": layout_id,
-                "poly": line_data["poly"],
-                "bbox": [px_min, py_min, px_max, py_max],
-                "det_score": line_data["det_score"],
-                "text": recognized_text
-            }
-
-            text_regions.append(region)
-            recognition_gallery.append(
-                (line_image, f"Line {index + 1}: {recognized_text}")
-            )
-
-        return text_regions, recognition_gallery
 
 ocr_service = OCRService()

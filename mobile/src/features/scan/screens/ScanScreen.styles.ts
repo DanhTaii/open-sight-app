@@ -1,6 +1,15 @@
 import { StyleSheet } from "react-native";
 
 export const ScanStyle = StyleSheet.create({
+  modeGroup: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 },
+  modeButton: { borderWidth: 1, borderColor: "#94A3B8", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  modeSelected: { backgroundColor: "#003366", borderColor: "#003366" },
+  modeText: { color: "#0F172A", fontSize: 14, fontWeight: "600" },
+  modeSelectedText: { color: "#FFFFFF" },
+  guidanceArea: { justifyContent: "center", paddingVertical: 8 },
+  guidance: { color: "#0F172A", fontSize: 16, lineHeight: 24, fontWeight: "600" },
+  guidanceError: { color: "#B91C1C" },
+  loadingOverlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(15,23,42,0.88)", alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   /* 1. KHUNG CHỨA TOÀN MÀN HÌNH (SAFE AREA) */
   safeArea: {
     flex: 1,
@@ -99,7 +108,7 @@ export const ScanStyle = StyleSheet.create({
   /* 5. KHUNG CAMERA VÀ VÙNG QUÉT */
   cameraWrapper: {
     flex: 1,
-    minHeight: 300,
+    minHeight: 180,
     overflow: "hidden",
     borderRadius: 16,
     backgroundColor: "#0F172A",
