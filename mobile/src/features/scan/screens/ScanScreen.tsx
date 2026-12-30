@@ -1,167 +1,183 @@
-import React, {useEffect, useRef, useState} from "react";
-import {
-    View,
-    Text,
-    TouchableOpacity,
-    SafeAreaView,
-    StatusBar,
-    ActivityIndicator,
-} from "react-native";
-import {ScanStyle} from "./ScanScreen.styles";
-import {Ionicons} from "@expo/vector-icons";
-import {CameraView, useCameraPermissions} from "expo-camera";
-import {useRouter} from "expo-router";
-import {analyzeImage, cropImageToScanFrame} from "@/features/scan/services/ScanService";
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Pressable, SafeAreaView, StatusBar, Text, useWindowDimensions, View } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useFocusEffect, useRouter } from 'expo-router';
+import * as Speech from 'expo-speech';
+import { ScanStyle as s } from './ScanScreen.styles';
+import { useAnalyzeImage } from '@/features/scan/hooks/useAnalyzeImage';
+import { inspectPreview, Preview, previewGuidance, removeTemporaryFile } from '@/features/scan/services/PreviewService';
 
-export default function ScanMainScreen() {
-    const router = useRouter();
+const readyMessage = 'Đưa tài liệu vào khung quét.';
 
-    const cameraRef = useRef<CameraView>(null);
-    const [permission, requestPermission] = useCameraPermissions();
+export default function ScanScreen() {
+  const router = useRouter();
+  const { fontScale } = useWindowDimensions();
+  const camera = useRef<CameraView>(null);
+  const [permission, requestPermission] = useCameraPermissions();
+  const [ready, setReady] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(AppState.currentState === 'active');
+  const [automatic, setAutomatic] = useState(true);
+  const [capturing, setCapturing] = useState(false);
+  const [guidance, setGuidance] = useState(readyMessage);
+  const [error, setError] = useState('');
+  const cameraBusy = useRef(false);
+  const captureLock = useRef(false);
+  const lastSpoken = useRef({ text: '', time: 0 });
+  const { analyze, isProcessing } = useAnalyzeImage();
 
-    const [isCameraReady, setIsCameraReady] = useState(false);
-    const [isProcessing, setIsProcessing] = useState(false);
-    const [errorMessage, setErrorMessage] = useState("");
-
-    const handleCaptureAndRead = async () => {
-        // router.push({
-        //     pathname: "/reading",
-        // });
-
-        if (!cameraRef.current || !isCameraReady || isProcessing) {
-            return;
-        }
-
-        try {
-            setIsProcessing(true);
-            setErrorMessage("");
-
-            // 1. Chụp ảnh từ Camera
-            const photo = await cameraRef.current.takePictureAsync({
-                quality: 0.9,
-            });
-
-            if (!photo) {
-                throw new Error("Không thể chụp ảnh.");
-            }
-
-            // 2. Crop ảnh theo khung scan
-            const croppedUri = await cropImageToScanFrame(
-                photo.uri,
-                photo.width,
-                photo.height
-            );
-
-            // 3. Gửi ảnh lên FastAPI
-            const result = await analyzeImage(croppedUri);
-
-            console.log("Analyze result:", result);
-
-            // 4. Chuyển sang màn hình đọc
-            router.push({
-                pathname: "/reading",
-                params: {
-                    result: JSON.stringify(result),
-                },
-            });
-
-        } catch (error) {
-            console.error("Analyze image error:", error);
-
-            setErrorMessage(
-                "Không thể xử lý tài liệu. Vui lòng thử lại."
-            );
-
-        } finally {
-            setIsProcessing(false);
-        }
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => {
+      setFocused(false);
+      setReady(false);
+      void Speech.stop();
     };
+  }, []));
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', state => {
+      setActive(state === 'active');
+      if (state !== 'active') setReady(false);
+    });
+    return () => listener.remove();
+  }, []);
 
-    if (!permission) {
-        return (
-            <SafeAreaView style={ScanStyle.permissionSafeArea}>
-                <ActivityIndicator size="large"/>
-                <Text style={ScanStyle.permissionCheckingText}>
-                    Đang kiểm tra quyền sử dụng camera...
-                </Text>
-            </SafeAreaView>
-        );
+  const announce = useCallback((message: string) => {
+    const now = Date.now();
+    const interval = lastSpoken.current.text === message ? 15000 : 7000;
+    if (now - lastSpoken.current.time < interval) return;
+    lastSpoken.current = { text: message, time: now };
+    void Speech.stop().then(() => Speech.speak(message, { language: 'vi-VN', rate: 0.95 }));
+  }, []);
+
+  const capture = useCallback(async () => {
+    if (!camera.current || !ready || captureLock.current || cameraBusy.current) return;
+    captureLock.current = true;
+    cameraBusy.current = true;
+    setCapturing(true);
+    setError('');
+    let uri: string | undefined;
+    try {
+      void Speech.stop();
+      const photo = await camera.current.takePictureAsync({ quality: 0.9, shutterSound: false });
+      uri = photo.uri;
+      cameraBusy.current = false;
+      const result = await analyze(uri);
+      if (!result) return;
+      if (!result.full_text.trim()) {
+        const message = 'Không nhận diện được văn bản. Hãy quét lại tài liệu.';
+        setError(message);
+        setAutomatic(false);
+        void Speech.stop().then(() => Speech.speak(message, { language: 'vi-VN' }));
+        return;
+      }
+      router.push('/reading');
+    } catch {
+      setError('Không thể xử lý tài liệu. Kiểm tra kết nối và thử lại.');
+      setAutomatic(false);
+    } finally {
+      if (uri) removeTemporaryFile(uri);
+      cameraBusy.current = false;
+      captureLock.current = false;
+      setCapturing(false);
     }
+  }, [analyze, ready, router]);
 
-    return (
-        <SafeAreaView style={ScanStyle.safeArea}>
-            <StatusBar barStyle="dark-content"/>
+  useEffect(() => {
+    if (!automatic || !focused || !active || !ready || capturing || isProcessing) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let previous: Preview | null = null;
+    let stable = 0;
+    let failures = 0;
+    const tick = async () => {
+      if (cancelled) return;
+      if (!camera.current || cameraBusy.current || captureLock.current) {
+        timer = setTimeout(tick, 1500);
+        return;
+      }
+      let uri: string | undefined;
+      try {
+        cameraBusy.current = true;
+        const photo = await camera.current.takePictureAsync({ quality: 0.55, shutterSound: false });
+        uri = photo.uri;
+        const preview = await inspectPreview(uri);
+        if (cancelled) return;
+        failures = 0;
+        const hint = previewGuidance(preview, previous);
+        stable = hint || !previous ? 0 : stable + 1;
+        previous = preview;
+        setGuidance(hint ?? 'Đã thấy tài liệu. Giữ yên để tự chụp.');
+        if (hint) announce(hint);
+        if (stable >= 2) {
+          cameraBusy.current = false;
+          await capture();
+          return;
+        }
+      } catch {
+        failures++;
+        if (!cancelled && failures >= 3) {
+          setAutomatic(false);
+          setError('Không thể xem trước tự động. Bạn có thể nhấn Chụp và đọc.');
+          return;
+        }
+      } finally {
+        if (uri) removeTemporaryFile(uri);
+        cameraBusy.current = false;
+      }
+      if (!cancelled) timer = setTimeout(tick, 1500);
+    };
+    timer = setTimeout(tick, 800);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [automatic, focused, active, ready, capturing, isProcessing, announce, capture]);
 
-            {/* Header */}
-            <View style={ScanStyle.header}>
-                <View style={ScanStyle.headerLeft}>
-                    <View style={ScanStyle.logoBadge}>
-                        <Ionicons name="eye" size={20} color="#FFFFFF"/>
-                    </View>
-                    <Text style={ScanStyle.logoText}>OpenSight</Text>
-                </View>
-            </View>
-
-            {/* Phần nội dung quét */}
-            <View style={ScanStyle.content}>
-                <Text style={ScanStyle.title}>Quét tài liệu</Text>
-
-                <Text style={ScanStyle.description}>
-                    Đặt tài liệu trước camera, giữ điện thoại ổn định rồi nhấn Chụp và
-                    đọc.
-                </Text>
-
-                <View style={ScanStyle.cameraWrapper}>
-                    <CameraView
-                        ref={cameraRef}
-                        style={ScanStyle.camera}
-                        facing="back"
-                        onCameraReady={() => setIsCameraReady(true)}
-                    />
-
-                    {/* Lớp phủ làm tối bên ngoài khung quét */}
-                    <View pointerEvents="none" style={ScanStyle.overlayContainer}>
-                        <View style={ScanStyle.overlayTop}/>
-                        <View style={ScanStyle.overlayMiddle}>
-                            <View style={ScanStyle.overlaySide}/>
-                            <View style={ScanStyle.overlayClearCenter}/>
-                            <View style={ScanStyle.overlaySide}/>
-                        </View>
-                        <View style={ScanStyle.overlayBottom}/>
-                    </View>
-
-                    {/* Viền khung gợi ý căn chỉnh tài liệu */}
-                    <View pointerEvents="none" style={ScanStyle.scanFrame}/>
-                </View>
-
-                {errorMessage ? (
-                    <Text accessibilityRole="alert" style={ScanStyle.errorText}>
-                        {errorMessage}
-                    </Text>
-                ) : null}
-
-                <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel="Chụp ảnh tài liệu và nhận diện văn bản"
-                    disabled={!isCameraReady || isProcessing}
-                    onPress={handleCaptureAndRead}
-                    activeOpacity={0.8}
-                    style={[
-                        ScanStyle.captureButton,
-                        (!isCameraReady || isProcessing) && ScanStyle.captureButtonDisabled,
-                    ]}
-                >
-                    {isProcessing ? (
-                        <ActivityIndicator color="#FFFFFF"/>
-                    ) : (
-                        <Ionicons name="scan-outline" size={22} color="#FFFFFF"/>
-                    )}
-
-                    <Text style={ScanStyle.captureButtonText}>
-                        {isProcessing ? "Đang nhận diện văn bản..." : "Chụp và đọc"}
-                    </Text>
-                </TouchableOpacity>
-            </View>
-        </SafeAreaView>
-    );
+  if (!permission || !permission.granted) {
+    return <SafeAreaView style={s.permissionSafeArea}>
+      <View style={s.permissionContent}>
+        <Text style={s.permissionTitle}>OpenSight cần quyền camera để quét tài liệu.</Text>
+        <Pressable accessibilityRole="button" style={s.permissionButton} onPress={requestPermission}>
+          <Text style={s.permissionButtonText}>Cho phép sử dụng camera</Text>
+        </Pressable>
+        {permission && !permission.canAskAgain && <Text style={s.description}>Hãy cấp quyền camera trong Cài đặt của thiết bị.</Text>}
+      </View>
+    </SafeAreaView>;
+  }
+  const busy = capturing || isProcessing;
+  const statusMessage = error || (automatic ? guidance : 'Chụp thủ công khi tài liệu rõ nét.');
+  // Reserve the same space for every message so the camera never resizes
+  // when guidance changes. Respect the device's accessibility font scale.
+  const statusHeight = Math.ceil(24 * fontScale * 3 + 16);
+  return <SafeAreaView style={s.safeArea}>
+    <StatusBar barStyle="dark-content" />
+    <View style={s.header}><Text style={s.logoText}>OpenSight</Text></View>
+    <View style={s.content}>
+      <Text style={s.title}>Quét tài liệu</Text>
+      <Text style={s.description}>Đưa tài liệu vào khung để nhận diện văn bản.</Text>
+      <View style={s.cameraWrapper}>
+        {focused && active && <CameraView ref={camera} style={s.camera} facing="back"
+          onCameraReady={() => setReady(true)} onMountError={() => setError('Không mở được camera.')} />}
+        <View pointerEvents="none" style={s.scanFrame} />
+      </View>
+      <View style={[s.guidanceArea, { height: statusHeight }]}>
+        <Text accessibilityLiveRegion={error ? 'assertive' : 'polite'}
+          accessibilityRole={error ? 'alert' : undefined} accessibilityLabel={statusMessage}
+          numberOfLines={3} style={[s.guidance, error && s.guidanceError]}>
+          {statusMessage}
+        </Text>
+      </View>
+      <Pressable accessibilityRole="switch" accessibilityState={{ checked: automatic }} disabled={busy}
+        onPress={() => { setAutomatic(!automatic); setError(''); setGuidance(readyMessage); }}
+        style={s.modeButton}>
+        <Text style={s.modeText}>Tự quét · {automatic ? 'Bật' : 'Tắt'}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={!ready || busy} onPress={capture}
+        style={[s.captureButton, (!ready || busy) && s.captureButtonDisabled]}>
+        <Text style={s.captureButtonText}>Chụp và đọc</Text>
+      </Pressable>
+    </View>
+    {busy && <View style={s.loadingOverlay} accessibilityLiveRegion="polite">
+      <ActivityIndicator size="large" color="#FFFFFF" />
+      <Text style={s.captureButtonText}>Đang nhận diện và xử lý tài liệu...</Text>
+    </View>}
+  </SafeAreaView>;
 }

@@ -1,6 +1,12 @@
 import { StyleSheet } from "react-native";
 
 export const ReadingStyle = StyleSheet.create({
+  controlGroup: { gap: 8, marginBottom: 16 },
+  controlTitle: { fontSize: 16, fontWeight: "700", color: "#0F172A", marginBottom: 8 },
+  bodyText: { fontSize: 17, lineHeight: 27, color: "#0F172A" },
+  settingRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
+  settingLabel: { flex: 1, color: "#0F172A", fontSize: 16 },
+  stepButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", backgroundColor: "#EFF6FF", borderRadius: 8 },
   /* 1. KHUNG CHỨA TOÀN MÀN HÌNH (SAFE AREA) */
   safeArea: {
     flex: 1,

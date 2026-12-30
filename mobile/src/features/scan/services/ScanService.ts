@@ -1,6 +1,5 @@
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
-import {api} from "@/shared/services/api";
-import {AnalyzeResponse} from "@/features/scan/api/ScanApi";
+export { analyzeImage } from "@/features/scan/api/ScanApi";
 
 // HÀM CẮT ẢNH ĐỂ LẤY ĐÚNG VỊ TRÍ TRONG KHUNG
 export async function cropImageToScanFrame(imageUri: string, imageWidth: number, imageHeight: number): Promise<string> {
@@ -30,22 +29,5 @@ export async function cropImageToScanFrame(imageUri: string, imageWidth: number,
     );
 
     return croppedImage.uri;
-}
-
-export async function analyzeImage(imageUri: string): Promise<any> {
-    const formData = new FormData();
-
-    formData.append('file', {
-        uri: imageUri,
-        name: 'document.jpg',
-        type: 'image/jpeg',
-    } as any);
-
-    const response = await api.post<any>(
-        '/analyze',
-        formData
-    );
-
-    return response.data;
 }
 
